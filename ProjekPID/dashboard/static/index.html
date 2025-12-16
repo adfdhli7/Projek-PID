@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard Monitoring Ruang Server</title>
+  
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  
+  <style>
+    body { 
+      background-color: #f4f6f9; 
+      font-size: 1.1rem; 
+    }
+
+    .card-box { 
+      border-radius: 15px; 
+      border: none; 
+      box-shadow: 0 5px 15px rgba(0,0,0,0.08); 
+    }
+
+    .icon-box { 
+      font-size: 3.5rem; 
+      opacity: 0.8; 
+    }
+
+    .chart-container {
+      position: relative;
+      height: 450px; 
+      width: 100%;
+    }
+
+    #alerts-container {
+      max-height: 400px;
+      overflow-y: auto;
+    }
+
+    @keyframes blink-red {
+      0% { background-color: #fff; }
+      50% { background-color: #ffe6e6; border-color: red; }
+      100% { background-color: #fff; }
+    }
+    .danger-alert {
+      animation: blink-red 1s infinite;
+      border: 3px solid red !important;
+    }
+  </style>
+
+  <script src="https://cdn.socket.io/4.6.1/socket.io.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+
+  <nav class="navbar navbar-dark bg-dark py-3 mb-4">
+    <div class="container-fluid px-4">
+      <span class="navbar-brand h1 fs-3"><i class="fas fa-server me-3"></i>Server Room Monitor</span>
+      <span class="text-white fs-5" id="connection-status"><i class="fas fa-circle-notch fa-spin"></i> Connecting...</span>
+    </div>
+  </nav>
+
+  <div class="container-fluid px-4">
+    
+    <div class="row g-4 mb-4">
+      
+      <!-- SUHU -->
+      <div class="col-6">
+        <div class="card card-box bg-white p-4 h-100 border-start border-5 border-danger">
+          <div class="d-flex justify-content-between align-items-center">
+            <div>
+              <p class="text-secondary mb-1 fw-bold text-uppercase">Suhu</p>
+              <h1 class="display-4 fw-bold mb-0"><span id="temp-val">--</span>°C</h1>
+            </div>
+            <div class="icon-box text-danger">
+              <i class="fas fa-temperature-high"></i>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- HUMIDITY -->
+      <div class="col-6">
+        <div class="card card-box bg-white p-4 h-100 border-start border-5 border-info">
+          <div class="d-flex justify-content-between align-items-center">
+            <div>
+              <p class="text-secondary mb-1 fw-bold text-uppercase">Kelembapan</p>
+              <h1 class="display-4 fw-bold mb-0"><span id="hum-val">--</span>%</h1>
+            </div>
+            <div class="icon-box text-info">
+              <i class="fas fa-tint"></i>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SMOKE -->
+      <div class="col-6">
+        <div class="card card-box bg-white p-4 h-100 border-start border-5 border-secondary" id="card-smoke">
+          <div class="d-flex justify-content-between align-items-center">
+            <div>
+              <p class="text-secondary mb-1 fw-bold text-uppercase">Smoke Detector</p>
+              <h2 class="fw-bold mb-0 text-success" id="smoke-status">AMAN</h2>
+              <p class="text-secondary mt-1 mb-0">Intensitas Asap: <span id="smoke-value">--</span></p>
+            </div>
+            <div class="icon-box text-secondary" id="icon-smoke">
+              <i class="fas fa-shield-alt"></i>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- COOLING ERROR -->
+      <div class="col-6">
+        <div class="card card-box bg-white p-4 h-100 border-start border-5 border-warning">
+          <div class="d-flex justify-content-between align-items-center">
+            <div>
+              <p class="text-secondary mb-1 fw-bold text-uppercase">Cooling Error Status</p>
+              <h2 class="fw-bold mb-0 text-success" id="error-status">Normal</h2>
+              <p class="text-secondary mt-1 mb-0">Kode Error: <span id="error-raw">--</span></p>
+            </div>
+            <div class="icon-box text-warning">
+              <i class="fas fa-exclamation-circle"></i>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- CHART SECTION -->
+    <div class="row mb-4">
+      <div class="col-12">
+        <div class="card card-box bg-white p-4">
+          <h4 class="card-title mb-4">Realtime History</h4>
+          <div class="chart-container">
+            <canvas id="telemetryChart"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- LOGS -->
+    <div class="row">
+      <div class="col-12">
+        <div class="card card-box bg-white">
+          <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center py-3">
+            <h4 class="mb-0"><i class="fas fa-history me-2"></i>Event Logs</h4>
+            <span class="badge bg-white text-primary fs-6" id="alert-count">0 Events</span>
+          </div>
+          <div class="card-body p-0" id="alerts-container">
+            <table class="table table-striped table-hover mb-0" style="font-size: 0.95rem;">
+              <thead class="table-light">
+                <tr>
+                  <th width="20%">Waktu</th>
+                  <th width="15%">Tipe</th>
+                  <th>Pesan</th>
+                </tr>
+              </thead>
+              <tbody id="alerts-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+<script>
+  // ========== CHART SETUP ==========
+  const ctx = document.getElementById('telemetryChart').getContext('2d');
+
+  const telemetryChart = new Chart(ctx, {
+      type: 'line',
+      data: {
+          labels: [],
+          datasets: [
+              {
+                  label: 'Suhu (°C)',
+                  borderColor: '#dc3545',
+                  borderWidth: 3,
+                  data: [],
+                  fill: false,
+                  tension: 0.4
+              },
+              {
+                  label: 'Kelembapan (%)',
+                  borderColor: '#0dcaf0',
+                  borderWidth: 3,
+                  data: [],
+                  fill: false,
+                  tension: 0.4
+              },
+              {
+                  label: 'Asap (Smoke)',
+                  borderColor: '#6c757d',
+                  borderWidth: 3,
+                  data: [],
+                  fill: false,
+                  tension: 0.4
+              }
+          ]
+      },
+      options: {
+          responsive: true,
+          maintainAspectRatio: false
+      }
+  });
+
+  // ========== SOCKET.IO ==========
+  const socket = io("http://localhost:5000");
+
+  socket.on('connect', () => {
+      document.getElementById('connection-status').innerHTML = '<i class="fas fa-wifi"></i> Online';
+  });
+
+  socket.on('disconnect', () => {
+      document.getElementById('connection-status').innerHTML = '<i class="fas fa-times-circle"></i> Offline';
+  });
+
+  // ========== HANDLE TELEMETRY ==========
+  socket.on('telemetry', data => {
+    console.log("Telemetry received:", data);
+
+    // FIX: data structure (backend kirim temperature_c)
+    let temp = data.temperature_c ?? data.temp ?? 0;
+    let hum  = data.humidity ?? 0;
+    let smoke = data.smoke ?? 0;
+    let coolErr = data.cooling_failure ?? 0;
+
+    document.getElementById('temp-val').innerText = temp;
+    document.getElementById('hum-val').innerText = hum;
+    document.getElementById('smoke-value').innerText = smoke;
+
+    // Smoke UI
+    const smokeCard = document.getElementById('card-smoke');
+    const smokeStatus = document.getElementById('smoke-status');
+    const iconSmoke = document.getElementById('icon-smoke');
+
+    if (smoke > 200) {
+        smokeStatus.innerText = "BAHAYA (ASAP)!";
+        smokeStatus.className = "fw-bold mb-0 text-danger";
+        iconSmoke.className = "icon-box text-danger";
+        smokeCard.classList.add("danger-alert");
+    } else {
+        smokeStatus.innerText = "AMAN";
+        smokeStatus.className = "fw-bold mb-0 text-success";
+        iconSmoke.className = "icon-box text-secondary";
+        smokeCard.classList.remove("danger-alert");
+    }
+
+    // Cooling error UI
+    document.getElementById('error-raw').innerText = coolErr;
+    if (coolErr === 1) {
+        document.getElementById('error-status').innerText = "Cooling Error!";
+        document.getElementById('error-status').className = "fw-bold mb-0 text-danger";
+    } else {
+        document.getElementById('error-status').innerText = "Normal";
+        document.getElementById('error-status').className = "fw-bold mb-0 text-success";
+    }
+
+    // ========== UPDATE CHART ==========
+    const now = new Date().toLocaleTimeString('id-ID');
+    telemetryChart.data.labels.push(now);
+
+    telemetryChart.data.datasets[0].data.push(temp);
+    telemetryChart.data.datasets[1].data.push(hum);
+    telemetryChart.data.datasets[2].data.push(smoke);
+
+    if (telemetryChart.data.labels.length > 30) {
+        telemetryChart.data.labels.shift();
+        telemetryChart.data.datasets.forEach(ds => ds.data.shift());
+    }
+
+    telemetryChart.update();
+  });
+
+  // ========== HANDLE ALERT ==========
+  let alertCounter = 0;
+
+  socket.on('alert', a => {
+    alertCounter++;
+    document.getElementById('alert-count').innerText = alertCounter + " Events";
+
+    const tbody = document.getElementById('alerts-table-body');
+    const row = document.createElement('tr');
+    const timeStr = new Date().toLocaleTimeString('id-ID');
+
+    row.innerHTML = `
+      <td>${timeStr}</td>
+      <td><span class="badge bg-danger">${a.alert_code || 'ALERT'}</span></td>
+      <td>${a.reason || JSON.stringify(a)}</td>
+    `;
+
+    tbody.prepend(row);
+  });
+</script>
+
+</body>
+</html>
